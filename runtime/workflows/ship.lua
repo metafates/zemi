@@ -1,5 +1,6 @@
 -- Ship a requirement end to end, ready to ship: read from all sides, planned
--- and audited until sound, implemented by workers (parallel worktrees when it
+-- and audited until sound (a step whose check is a discrete rule over values
+-- carries a Lean obligation that must lake build, or the step drops), implemented by workers (parallel worktrees when it
 -- splits), merged and unified, then a verify-and-fix loop runs until nothing
 -- is left - the proof lens re-runs each new test on the pre-change code,
 -- and an expectation is never weakened without a critic's verdict - and the
@@ -82,7 +83,12 @@ for _, a in ipairs(angles) do
 			"Plan how to implement the requirement below, seen through "
 				.. a[2]
 				.. ". Read the code first. Answer with a numbered list of concrete steps, each with its files and the check that proves it, "
-				.. "and what is deliberately left out. No code, no diffs.\n\nRequirement: "
+				.. "and what is deliberately left out. "
+				.. "When a step's check is a discrete rule over values - parsing, a state transition, a permission decision, a path guard - "
+				.. "add to the step the Lean statement (a theorem or `example ... := by decide`) that would prove it, "
+				.. "modeled on the exact code it mirrors so it proves that rule and not a tautology; "
+				.. "a step with no such rule says plainly it is not formalizable. "
+				.. "No implementation code, no diffs - the Lean statements are the exception.\n\nRequirement: "
 				.. req
 				.. "\n\nWhat the repo shows:\n"
 				.. table.concat(found, "\n\n"),
@@ -104,11 +110,15 @@ if #pool == 0 then return "no plan came back for: " .. req end
 local plan, cerr = wf.agent(
 	"Converge these implementation plans into one. Keep every step at its best version across the drafts, drop duplicates "
 		.. "and anything the requirement does not need: the less code the better. "
+		.. "A step carrying a Lean statement keeps it only when it builds: write every statement kept into one self-contained Lean file "
+		.. "in a fresh temporary directory, run `lake build` on it once with the installed toolchain (pin nothing), "
+		.. "and drop any step whose statement fails to build or proves nothing about the rule it claims to model. "
+		.. "Touch nothing else, and change no file in the repository. "
 		.. "Answer with the single plan, the same shape: numbered concrete steps with their files and proving checks, and what is left out.\n\nRequirement: "
 		.. req
 		.. "\n\nDrafts:\n"
 		.. table.concat(pool, "\n\n"),
-	{ agent = "explore", description = "converge plans" }
+	{ agent = "general", description = "converge plans" }
 )
 if not plan then return "could not converge a plan: " .. cerr end
 
