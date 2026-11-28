@@ -74,15 +74,24 @@ type Auth struct {
 // past it means a wedged holder and the caller refreshes unlocked.
 const _tokenLockWait = 35 * time.Second
 
+// _oauthTransport dials directly, opting the SDK's OAuth discovery out of its
+// private-IP dial guard: corporate gateways resolve to VPN addresses. The
+// server URLs are user-configured, not remote input.
+var _oauthTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	return t
+}()
+
 // _tokenHTTP never follows a redirect: a token endpoint answers, and a 307
 // would re-send the grant and the client secret wherever it points.
-var _tokenHTTP = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+var _tokenHTTP = &http.Client{Timeout: 30 * time.Second, Transport: _oauthTransport, CheckRedirect: func(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
 }}
 
 // _oauthHTTP does the flow's own HTTP: the 401 provoke and the SDK
 // handler's discovery, registration and exchange.
-var _oauthHTTP = &http.Client{Timeout: 30 * time.Second}
+var _oauthHTTP = &http.Client{Timeout: 30 * time.Second, Transport: _oauthTransport}
 
 // Ref is the grant's store: the OS keychain scoped to the tree's data home
 // (the account carries the scope, so a lab cannot touch the real install's
