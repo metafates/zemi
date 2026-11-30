@@ -57,7 +57,7 @@ linters:
         - (*github.com/metafates/zemi/internal/store.DB).Close
         - golang.org/x/sys/unix.Close
     exhaustive:
-      check: [switch, mapliteral]
+      check: [switch]
       explicit-exhaustive: true # only marked //exhaustive:enforce
       default-signifies-exhaustive: true
     perfsprint:

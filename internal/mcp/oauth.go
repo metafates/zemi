@@ -78,7 +78,7 @@ const _tokenLockWait = 35 * time.Second
 // private-IP dial guard: corporate gateways resolve to VPN addresses. The
 // server URLs are user-configured, not remote input.
 var _oauthTransport = func() *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // http.DefaultTransport is documented as *http.Transport
 	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	return t
 }()
