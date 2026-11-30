@@ -101,7 +101,7 @@ func (h *Host) Markdown(text string, width int) [][]Segment {
 	c := &h.md
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	cfg, styleKey := h.markdownStyle() // registers a chroma style: under the lock renders read them
+	cfg, styleKey := h.markdownStyle() // registers chroma's style and formatter: under the lock renders read them
 	// A streaming reply is re-rendered on every delta: render its settled
 	// prefix from the cache and only the tail anew. The two halves meet at
 	// a blank line, which is where glamour would put one anyway.
@@ -294,15 +294,6 @@ func markDecorations(cfg *gansi.StyleConfig) {
 	cfg.Task.Ticked, cfg.Task.Unticked = nc(cfg.Task.Ticked), nc(cfg.Task.Unticked)
 }
 
-// glamour writes a code block's margin itself, so the formatter opens every
-// code line with a close marker: what stands before it on the row is margin.
-func init() {
-	tty := formatters.Get("terminal16m") // the theme's own colors: the UI downsamples
-	formatters.Register(_chromaMarked, chroma.FormatterFunc(func(w io.Writer, style *chroma.Style, it chroma.Iterator) error {
-		return tty.Format(&lineMarker{w: w, start: true}, style, it)
-	}))
-}
-
 // lineMarker writes markClose at the start of every line, a blank one too.
 type lineMarker struct {
 	w     io.Writer
@@ -397,6 +388,13 @@ func (h *Host) markdownStyle() (gansi.StyleConfig, string) {
 		_styleMu.Lock()
 		defer _styleMu.Unlock()
 		if _, ok := styles.Registry[cfg.CodeBlock.Theme]; !ok {
+			// glamour writes a code block's margin itself, so the formatter
+			// opens every code line with a close marker: what stands before it
+			// on the row is margin.
+			tty := formatters.Get("terminal16m") // the theme's own colors: the UI downsamples
+			formatters.Register(_chromaMarked, chroma.FormatterFunc(func(w io.Writer, style *chroma.Style, it chroma.Iterator) error {
+				return tty.Format(&lineMarker{w: w, start: true}, style, it)
+			}))
 			entries := chroma.StyleEntries{}
 			for i, cg := range _codeGroups {
 				p := code[i]

@@ -35,8 +35,6 @@ func (testKeyring) Get(string, string) (string, error) { return "", keyring.ErrN
 func (testKeyring) Set(string, string, string) error   { return errors.New("no keychain in tests") }
 func (testKeyring) Delete(string, string) error        { return keyring.ErrNotFound }
 
-func init() { keyring.Chain = testKeyring{} }
-
 // TestLuaToolDrivesDeferredMCP: an MCP tool whose schema a step is holding
 // back is one script call away, zemi.tool.list() names it, and the script
 // gets its whole output where a direct call is cut.

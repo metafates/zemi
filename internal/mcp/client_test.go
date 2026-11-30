@@ -20,6 +20,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/goleak"
 
+	"github.com/metafates/zemi/internal/keyring"
 	"github.com/metafates/zemi/internal/mcp/mcptest"
 )
 
@@ -29,6 +30,7 @@ func TestMain(m *testing.M) {
 		mcptest.ServeStdio(os.Stdin, os.Stdout)
 		os.Exit(0)
 	}
+	keyring.Chain = noKeychain{}
 	goleak.VerifyTestMain(m)
 }
 

@@ -27,8 +27,6 @@ func (noKeychain) Get(string, string) (string, error) { return "", keyring.ErrNo
 func (noKeychain) Set(string, string, string) error   { return errNoKeychain }
 func (noKeychain) Delete(string, string) error        { return keyring.ErrNotFound }
 
-func init() { keyring.Chain = noKeychain{} }
-
 // TestOAuthRefreshRotation: two windows share one grant with a server that
 // takes each refresh token once; each refreshes from the newest stored one.
 func TestOAuthRefreshRotation(t *testing.T) {
