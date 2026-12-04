@@ -183,6 +183,8 @@ func TestResultText(t *testing.T) {
 		{"embedded blob", `{"content":[{"type":"resource","resource":{"uri":"u","mimeType":"image/png","blob":"aGk="}}]}`, "[resource u]"},
 		{"image placeholder", `{"content":[{"type":"image","mimeType":"image/png"}]}`, "[image image/png]"},
 		{"structured only", `{"structuredContent":{"a":1}}`, `{"a":1}`},
+		{"stub text beside structured", `{"content":[{"type":"text","text":"rpglot timeline index"}],"structuredContent":{"total_snapshots":5}}`, "rpglot timeline index\n{\"total_snapshots\":5}"},
+		{"text already the structured JSON", `{"content":[{"type":"text","text":"{\"b\":2,\"a\":1}"}],"structuredContent":{"a":1,"b":2}}`, `{"b":2,"a":1}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var r sdk.CallToolResult

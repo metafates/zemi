@@ -89,7 +89,8 @@ type Result struct {
 }
 
 // Text flattens a result for a model: text as is, other parts as a short
-// note, structured content as JSON when nothing else came back.
+// note, structured content as JSON after the parts - a server may say less
+// in text than it sends structured - unless a part already carries that JSON.
 func (r *Result) Text() string {
 	var parts []string
 	for _, c := range r.Content {
@@ -104,11 +105,29 @@ func (r *Result) Text() string {
 			parts = append(parts, "["+c.Type+" "+cmp.Or(c.URI, c.MimeType)+"]")
 		}
 	}
-	if len(parts) == 0 && r.Structured != nil {
-		b, _ := json.Marshal(r.Structured, json.Deterministic(true))
-		return string(b)
+	if r.Structured != nil {
+		if b, err := json.Marshal(r.Structured, json.Deterministic(true)); err == nil && !carriesJSON(parts, string(b)) {
+			parts = append(parts, string(b))
+		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// carriesJSON reports whether one of parts is that JSON already. The SDKs
+// fill a tool's text content with the JSON they also send structured, and
+// that pair must not reach the model twice; the key order differs, so a part
+// is parsed and marshalled back before the compare.
+func carriesJSON(parts []string, want string) bool {
+	for _, p := range parts {
+		var v any
+		if json.Unmarshal([]byte(p), &v) != nil {
+			continue
+		}
+		if b, err := json.Marshal(v, json.Deterministic(true)); err == nil && string(b) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // Media decodes the first image or audio part; a model that takes images
