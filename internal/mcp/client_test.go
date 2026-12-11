@@ -75,6 +75,102 @@ func TestClient(t *testing.T) {
 	}
 }
 
+// Test429Retried: a gateway shedding load answers 429 until its clients back
+// off; the client retries with exponential backoff and gives up with the
+// original error only when its context runs out.
+func Test429Retried(t *testing.T) {
+	old := _retry429Base
+	_retry429Base = time.Millisecond
+	t.Cleanup(func() { _retry429Base = old })
+
+	newSrv := func(limited map[string]int) (*httptest.Server, func(string) int) {
+		var (
+			mu   sync.Mutex
+			seen = map[string]int{}
+		)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			var m struct {
+				Method string `json:"method"`
+			}
+			_ = json.Unmarshal(body, &m)
+			mu.Lock()
+			seen[m.Method]++
+			n := seen[m.Method]
+			mu.Unlock()
+			if n <= limited[m.Method] {
+				http.Error(w, "slow down", http.StatusTooManyRequests)
+				return
+			}
+			switch m.Method {
+			case "initialize":
+				w.Header().Set("Mcp-Session-Id", "s1")
+				w.Header().Set("Content-Type", "application/json")
+				w.Write(mcptest.Respond(body))
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+			case "tools/list":
+				w.Header().Set("Content-Type", "application/json")
+				w.Write(mcptest.Respond(body))
+			default:
+				w.WriteHeader(http.StatusAccepted)
+			}
+		}))
+		return srv, func(method string) int { mu.Lock(); defer mu.Unlock(); return seen[method] }
+	}
+
+	t.Run("tools list retried", func(t *testing.T) {
+		srv, counts := newSrv(map[string]int{"tools/list": 2})
+		defer srv.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		cl, err := Start(ctx, Config{URL: srv.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cl.Close()
+		tools, err := cl.Tools(ctx)
+		if err != nil || len(tools) != 3 {
+			t.Fatalf("tools = %d, %v", len(tools), err)
+		}
+		// the fake pages tools/list (echo+shot, then fail): 3 page-1 attempts
+		// after two 429s, one page-2
+		if n := counts("tools/list"); n != 4 {
+			t.Fatalf("%d tools/list requests, want 4", n)
+		}
+	})
+
+	t.Run("initialize retried", func(t *testing.T) {
+		srv, counts := newSrv(map[string]int{"initialize": 1})
+		defer srv.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		cl, err := Start(ctx, Config{URL: srv.URL})
+		if err != nil {
+			t.Fatalf("start: %v", err)
+		}
+		defer cl.Close()
+		if n := counts("initialize"); n != 2 {
+			t.Fatalf("%d handshakes, want 2", n)
+		}
+	})
+
+	t.Run("gives up", func(t *testing.T) {
+		srv, _ := newSrv(map[string]int{"tools/list": 100})
+		defer srv.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		cl, err := Start(ctx, Config{URL: srv.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cl.Close()
+		if _, err := cl.Tools(ctx); err == nil || !strings.Contains(err.Error(), "Too Many Requests") {
+			t.Fatalf("tools err = %v", err)
+		}
+	})
+}
+
 // TestHTTPSessionReconnect: a server that forgets the session answers 404;
 // the client starts a new one on the same transport and resends.
 func TestHTTPSessionReconnect(t *testing.T) {

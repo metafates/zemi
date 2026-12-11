@@ -358,7 +358,11 @@ func (h *Host) startMCP(s *mcpServer) {
 		fail(err)
 		return
 	}
-	list, err := client.Tools(ctx)
+	// the listing retries 429s on its own; it gets a budget of its own so a
+	// slow gateway does not eat the 30s the handshake needed
+	toolsCtx, toolsCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer toolsCancel()
+	list, err := client.Tools(toolsCtx)
 	if err != nil {
 		client.Close()
 		fail(err)

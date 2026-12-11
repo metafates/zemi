@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -178,7 +179,8 @@ func Start(ctx context.Context, cfg Config) (*Client, error) {
 	}
 	c := &Client{cfg: cfg, done: make(chan struct{})}
 	c.sctx, c.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	if err := c.connect(ctx); err != nil {
+	// a 429 from the handshake is the gateway shedding load, not a bad server
+	if err := retry429(ctx, func() error { return c.connect(ctx) }); err != nil {
 		return nil, redactAll(err)
 	}
 	go c.watch()
@@ -292,8 +294,12 @@ func (c *Client) Tools(ctx context.Context) (all []Tool, err error) {
 		all = nil
 		cursor := ""
 		for range 100 {
-			page, err := cs.ListTools(ctx, &sdk.ListToolsParams{Cursor: cursor})
-			if err != nil {
+			var page *sdk.ListToolsResult
+			if err := retry429(ctx, func() error {
+				var err error
+				page, err = cs.ListTools(ctx, &sdk.ListToolsParams{Cursor: cursor})
+				return err
+			}); err != nil {
 				return err
 			}
 			for _, t := range page.Tools {
@@ -317,14 +323,44 @@ func (c *Client) CallTool(ctx context.Context, name string, args map[string]any)
 	}
 	var res *Result
 	err := c.withSession(ctx, func(ctx context.Context, cs *sdk.ClientSession) error {
-		r, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
-		if err != nil {
+		var r *sdk.CallToolResult
+		if err := retry429(ctx, func() error {
+			var err error
+			r, err = cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+			return err
+		}); err != nil {
 			return err
 		}
 		res = resultFromSDK(r)
 		return nil
 	})
 	return res, redactAll(err)
+}
+
+// The SDK answers an HTTP 429 with a transport error carrying the status
+// text and no sentinel to match, so the rendered text is the handle.
+func is429(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Too Many Requests")
+}
+
+var _retry429Base = 500 * time.Millisecond
+
+// retry429 runs fn again while the server rate-limits it, backing off
+// exponentially with jitter, until ctx is done: a start fans many authed
+// servers at one gateway, and each gets its share only after the others
+// back off. A 429 means the request was not executed, so a retry is safe.
+func retry429(ctx context.Context, fn func() error) error {
+	for delay := _retry429Base; ; delay = min(delay*2, 30*time.Second) {
+		err := fn()
+		if !is429(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay + rand.N(delay)):
+		}
+	}
 }
 
 // withSession runs fn against the live session. A session the server forgot
