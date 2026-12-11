@@ -184,6 +184,23 @@ func TestPluginsCommand(t *testing.T) {
 			}
 		}
 	}
+	// the install refreshed the drill-down it came from at once, so its row
+	// reads "installed" without waiting for the next key's reload
+	var rebuilt []Overlay
+	waitFor(t, func() error {
+		ids, rb := snapUI(&ui.fakeUI)
+		rebuilt = rb
+		if n := len(ids); n == 0 || ids[n-1] != "plugin-marketplace" {
+			return fmt.Errorf("the install refreshed %v, want plugin-marketplace", ids)
+		}
+		return nil
+	})
+	if len(rebuilt) == 0 {
+		t.Fatal("the refresh built nothing")
+	}
+	if items := dumpItems(rebuilt[len(rebuilt)-1].Items); !strings.Contains(items, "installed as x") {
+		t.Fatalf("the refreshed drill-down: %s", items)
+	}
 	// the install completer offers the entries the registered marketplaces list
 	if got := fmt.Sprint(h.pluginsCommands()[0].GoComplete(h, "", "/plugin install ")); !strings.Contains(got, "x@test") {
 		t.Errorf("/plugin install completes %s, want x@test", got)

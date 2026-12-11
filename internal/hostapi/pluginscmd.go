@@ -116,6 +116,12 @@ func (h *Host) pluginsCommand(line string, confirm bool) error {
 				}
 			}
 			h.openPlugins(ui, true, "")
+			// an install from the drill-down leaves it open over that list:
+			// rebuild it too, so its row reads "installed" at once, not at the
+			// next key's reload
+			if _, mkt, ok := strings.Cut(args[len(args)-1], "@"); ok && (verb == "install" || verb == "add") {
+				ui.RefreshOverlay("plugin-marketplace", func() Overlay { return h.marketplaceOverlay(mkt) })
+			}
 		})
 	}
 	switch {
@@ -530,11 +536,17 @@ func (h *Host) marketplaceItemsOf(name string) []OverlayItem {
 // openMarketplace opens a marketplace's drill-down, or replaces it in place
 // after one of its actions ran.
 func (h *Host) openMarketplace(ui UIHooks, name string) {
-	ui.OpenOverlay(Overlay{
+	ui.OpenOverlay(h.marketplaceOverlay(name))
+}
+
+// marketplaceOverlay is a marketplace's drill-down; RefreshOverlay rebuilds
+// it in place while it is open.
+func (h *Host) marketplaceOverlay(name string) Overlay {
+	return Overlay{
 		ID: "plugin-marketplace", Title: "Marketplace " + name, Origin: lua.OriginBuiltin,
 		Items: h.marketplaceItemsOf(name), Reload: func() []OverlayItem { return h.marketplaceItemsOf(name) },
 		BodyMD: true,
-	})
+	}
 }
 
 // cutLine is a description's first line, cut where a row's desc stops being
